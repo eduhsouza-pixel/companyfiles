@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createGame, tickGame } from '../src/game.js';
 import { DIRECTIONS } from '../src/entities.js';
+import { MAZE_LAYOUT } from '../src/maze.js';
 
 // Minimal maze for game-level tests. Only one ghost spawn so we can reason
 // about ticks deterministically. The pacman path goes right to eat pellets.
@@ -356,4 +357,108 @@ test('ghost frightened mode and powerTicksRemaining stay aligned across the enti
     }
   }
   assert.equal(state.powerTicksRemaining, 0);
+});
+
+test('eaten ghost is frozen for one tick on the rejoin frame and is not lethal when power expires', () => {
+  // Regression for v2 review issue 1: pre-fix the eaten-flag-clear frame
+  // ran the ghost through updateGhostMode + chooseGhostDirection +
+  // stepEntity unconditionally, so a ghost eaten very late in the power
+  // window (powerTicksRemaining=1 entering the rejoin tick) would clear
+  // its eaten flag, find powerTicksRemaining=0 after the up-front
+  // decrement, fall back to scatter/chase, and step toward Pac-Man on
+  // the very same tick. If Pac-Man was adjacent, that first scatter step
+  // collided lethally. Post-fix the rejoin tick is a one-tick freeze:
+  // the ghost stays on its spawn for one extra tick, mirroring the
+  // arcade "regenerating in the house" buffer.
+  const layout = [
+    '#####',
+    '# GP#',
+    '#####',
+  ];
+  // In a 5x3 layout, blinky's scatter target is the top-right corner
+  // {width-2, 1} = {3, 1}, which is exactly Pac-Man's spawn. Pre-fix the
+  // ghost would step RIGHT into Pac-Man on the rejoin tick.
+  const base = createGame(layout);
+  const ghostSpawn = base.ghosts[0].spawn;
+  const setup = {
+    ...base,
+    powerTicksRemaining: 1,
+    pacman: {
+      ...base.pacman,
+      // Pac-Man holds at his spawn (3, 1).
+      dir: DIRECTIONS.NONE,
+    },
+    ghosts: [{
+      ...base.ghosts[0],
+      x: ghostSpawn.x,
+      y: ghostSpawn.y,
+      dir: DIRECTIONS.NONE,
+      mode: 'scatter',
+      eaten: true,
+      forceReverse: false,
+    }],
+  };
+  const livesBefore = setup.lives;
+  // Pac-Man holds position (DIRECTIONS.NONE); without the freeze the
+  // ghost would step RIGHT toward its scatter target and collide.
+  const next = tickGame(setup, DIRECTIONS.NONE, () => 0);
+  assert.equal(next.lives, livesBefore, 'no life should be lost on the rejoin tick');
+  assert.equal(next.ghosts[0].x, ghostSpawn.x, 'ghost stays on its spawn for one tick');
+  assert.equal(next.ghosts[0].y, ghostSpawn.y);
+  assert.equal(next.ghosts[0].eaten, false, 'the eaten flag clears on the rejoin tick');
+  // Power has now expired; the ghost is back in normal play next tick.
+  assert.equal(next.powerTicksRemaining, 0);
+});
+
+test('tunnel wrap on MAZE_LAYOUT carries Pac-Man from the left edge to the right edge', () => {
+  // Regression for v2 review issue 2: end-to-end check that a real game
+  // built from the exported MAZE_LAYOUT wraps horizontally on the tunnel
+  // row. Previously this was only covered by entities.test.js against a
+  // hand-crafted 7-wide fixture, leaving the production maze untested.
+  const base = createGame(MAZE_LAYOUT);
+  const tunnelY = 11;
+  const setup = {
+    ...base,
+    pacman: { ...base.pacman, x: 0, y: tunnelY, dir: DIRECTIONS.LEFT },
+    // Park every ghost on its spawn with eaten=true so the ghost loop
+    // freezes them in place and they cannot collide with Pac-Man.
+    ghosts: base.ghosts.map((g) => ({
+      ...g,
+      x: g.spawn.x,
+      y: g.spawn.y,
+      dir: DIRECTIONS.NONE,
+      eaten: true,
+    })),
+    powerTicksRemaining: 0,
+  };
+  const next = tickGame(setup, DIRECTIONS.LEFT, () => 0);
+  assert.equal(next.pacman.x, base.width - 1, 'left-edge step wraps to the right edge');
+  assert.equal(next.pacman.y, tunnelY);
+  assert.equal(next.lives, setup.lives, 'no life lost during the wrap');
+});
+
+test('tunnel wrap on MAZE_LAYOUT carries Pac-Man from the right edge to the left edge', () => {
+  const base = createGame(MAZE_LAYOUT);
+  const tunnelY = 11;
+  const setup = {
+    ...base,
+    pacman: {
+      ...base.pacman,
+      x: base.width - 1,
+      y: tunnelY,
+      dir: DIRECTIONS.RIGHT,
+    },
+    ghosts: base.ghosts.map((g) => ({
+      ...g,
+      x: g.spawn.x,
+      y: g.spawn.y,
+      dir: DIRECTIONS.NONE,
+      eaten: true,
+    })),
+    powerTicksRemaining: 0,
+  };
+  const next = tickGame(setup, DIRECTIONS.RIGHT, () => 0);
+  assert.equal(next.pacman.x, 0, 'right-edge step wraps to the left edge');
+  assert.equal(next.pacman.y, tunnelY);
+  assert.equal(next.lives, setup.lives, 'no life lost during the wrap');
 });

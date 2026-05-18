@@ -139,11 +139,16 @@ export function tickGame(state, desiredDir, rng = Math.random) {
 
   const ghostPres = ghostsBeforeMove.map((g) => ({ x: g.x, y: g.y }));
   const ghosts = ghostsBeforeMove.map((g) => {
-    // Clear the one-tick eaten flag at the start of the move so the ghost
-    // rejoins normal play this tick. If the power window is still open it
-    // becomes frightened again; otherwise it scatters/chases as usual.
-    const cleared = g.eaten ? { ...g, eaten: false } : g;
-    const moded = updateGhostMode(cleared, state.tick, powerTicksRemaining);
+    if (g.eaten) {
+      // One-tick freeze on the rejoin frame: clear the eaten flag and
+      // resolve the mode so the collision check sees the right value, but
+      // skip movement so the ghost stays on its spawn for one extra tick.
+      // This mirrors the arcade "regenerating in the house" buffer; without
+      // it, a ghost eaten very late in the power window can rejoin play in
+      // scatter/chase mode and collide-kill Pac-Man on its very first step.
+      return updateGhostMode({ ...g, eaten: false }, state.tick, powerTicksRemaining);
+    }
+    const moded = updateGhostMode(g, state.tick, powerTicksRemaining);
     const dir = chooseGhostDirection(grid, moded, pacman, moded.mode, rng);
     return stepEntity(grid, moded, dir);
   });

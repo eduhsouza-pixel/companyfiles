@@ -5,8 +5,9 @@ import { createInput } from '../src/input.js';
 import { DIRECTIONS } from '../src/entities.js';
 
 // Minimal stand-in for `window`. createInput only needs addEventListener so
-// it can register its keydown handler; tests dispatch keys by calling the
-// stored handler directly via the _handleKeyDown hook the module exposes.
+// it can register its keydown handler; tests dispatch keys by calling
+// target.dispatch, which invokes the listener that was registered through
+// addEventListener.
 function fakeTarget() {
   const listeners = {};
   return {

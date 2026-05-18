@@ -69,6 +69,5 @@ export function createInput(target) {
     resetDirection() {
       desiredDir = DIRECTIONS.NONE;
     },
-    _handleKeyDown: handleKeyDown,
   };
 }
