@@ -94,23 +94,20 @@ test('updateGhostMode alternates scatter and chase at the documented tick bounda
   assert.equal(updateGhostMode(ghost, cycle + GHOST_MODE_TICKS.SCATTER).mode, 'chase');
 });
 
-test('frightened ticks override the global timer and decrement', () => {
-  const ghost = {
-    ...createGhost({ x: 1, y: 1, name: 'pinky', color: '#fbf', scatterTarget: { x: 0, y: 0 } }),
-    frightenedTicks: 3,
-  };
-  const a = updateGhostMode(ghost, 100);
-  assert.equal(a.mode, 'frightened');
-  assert.equal(a.frightenedTicks, 2);
-  const b = updateGhostMode(a, 200);
-  assert.equal(b.mode, 'frightened');
-  assert.equal(b.frightenedTicks, 1);
-  const c = updateGhostMode(b, 300);
-  assert.equal(c.mode, 'frightened');
-  assert.equal(c.frightenedTicks, 0);
-  // After it hits zero, the global timer takes over again
-  const d = updateGhostMode(c, 0);
-  assert.equal(d.mode, 'scatter');
+test('updateGhostMode reports frightened iff powerTicksRemaining > 0 and ghost is not eaten', () => {
+  const ghost = createGhost({
+    x: 1, y: 1, name: 'pinky', color: '#fbf', scatterTarget: { x: 0, y: 0 },
+  });
+  // Power window open: frightened regardless of the global timer.
+  assert.equal(updateGhostMode(ghost, 100, 5).mode, 'frightened');
+  assert.equal(updateGhostMode(ghost, 0, 1).mode, 'frightened');
+  // Power window closed: fall back to the global scatter/chase cycle.
+  assert.equal(updateGhostMode(ghost, 0, 0).mode, 'scatter');
+  assert.equal(updateGhostMode(ghost, GHOST_MODE_TICKS.SCATTER, 0).mode, 'chase');
+  // Ghosts in their post-eat respawn frame ignore the power window so they
+  // are not vulnerable while regenerating in the house.
+  const eaten = { ...ghost, eaten: true };
+  assert.equal(updateGhostMode(eaten, 0, 30).mode, 'scatter');
 });
 
 test('chooseGhostDirection avoids reversing unless forceReverse is set', () => {

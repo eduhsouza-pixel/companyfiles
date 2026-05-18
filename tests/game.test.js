@@ -75,7 +75,6 @@ test('eating a power pellet adds 50 and frightens the ghosts', () => {
   assert.equal(next.score, 50);
   assert.equal(next.powerTicksRemaining, 30);
   assert.ok(next.ghosts.every((g) => g.mode === 'frightened'));
-  assert.ok(next.ghosts.every((g) => g.frightenedTicks <= 30 && g.frightenedTicks >= 28));
 });
 
 test('eating a frightened ghost adds 200 and respawns that ghost', () => {
@@ -94,7 +93,7 @@ test('eating a frightened ghost adds 200 and respawns that ghost', () => {
   assert.equal(t1.score, 50);
   assert.equal(t1.status, 'playing');
   assert.equal(t1.ghosts[0].mode, 'frightened');
-  assert.ok(t1.ghosts[0].frightenedTicks > 0);
+  assert.ok(t1.powerTicksRemaining > 0);
 
   // Hand-craft a state where pacman is directly adjacent to the (now
   // frightened) ghost so the next tick is guaranteed to collide.
@@ -108,7 +107,6 @@ test('eating a frightened ghost adds 200 and respawns that ghost', () => {
       y: ghostSpawn.y,
       dir: DIRECTIONS.LEFT,
       mode: 'frightened',
-      frightenedTicks: 20,
       forceReverse: false,
       eaten: false,
     }],
@@ -256,4 +254,106 @@ test('powerTicksRemaining decrements each tick after a power pellet is eaten', (
   assert.equal(t1.status, 'playing');
   const t2 = tickGame(t1, DIRECTIONS.NONE, () => 0);
   assert.equal(t2.powerTicksRemaining, 29);
+});
+
+test('eaten ghost re-enters frightened mode and is not lethal while power is still active', () => {
+  // Regression for v1 review issue 1: pre-fix, the eaten-flag-clear frame
+  // short-circuited the ghost back into mode='scatter' regardless of the
+  // active power window, so walking back into the spawn tile cost a life.
+  // Post-fix, the ghost rejoins normal play in 'frightened' mode whenever
+  // powerTicksRemaining > 0 and is harmless until the timer expires.
+  const layout = [
+    '#####',
+    '#PG #',
+    '#####',
+  ];
+  const base = createGame(layout);
+  // Hand-craft the state right after Pac-Man eats the ghost: ghost is back
+  // on its spawn with eaten=true and mode='scatter', the power window is
+  // still wide open, and Pac-Man is one tile to the left.
+  const ghostSpawn = base.ghosts[0].spawn;
+  const setup = {
+    ...base,
+    powerTicksRemaining: 20,
+    pacman: {
+      ...base.pacman,
+      x: ghostSpawn.x - 1,
+      y: ghostSpawn.y,
+      dir: DIRECTIONS.RIGHT,
+    },
+    ghosts: [{
+      ...base.ghosts[0],
+      x: ghostSpawn.x,
+      y: ghostSpawn.y,
+      dir: DIRECTIONS.NONE,
+      mode: 'scatter',
+      eaten: true,
+      forceReverse: false,
+    }],
+  };
+  const livesBefore = setup.lives;
+  const next = tickGame(setup, DIRECTIONS.RIGHT, () => 0);
+  assert.equal(next.lives, livesBefore, 'no life should be lost while power is active');
+  // The ghost was treated as frightened and got eaten again (swap collision).
+  assert.equal(next.score, setup.score + 200);
+  assert.equal(next.ghosts[0].eaten, true);
+  // Power window is still active after the tick.
+  assert.ok(next.powerTicksRemaining > 0);
+});
+
+test('ghost frightened mode and powerTicksRemaining stay aligned across the entire power window', () => {
+  // Regression for v1 review issue 2 (consolidation): after a ghost is
+  // eaten and the eaten flag clears, the ghost must rejoin the play in
+  // frightened mode for the remainder of the power window. Pre-fix the
+  // eaten-flag-clear frame short-circuited to mode='scatter' regardless of
+  // the active power window, so the ghost was lethal mid-fright. Post-fix
+  // the invariant is: powerTicksRemaining > 0 implies every non-eaten
+  // ghost is in frightened mode.
+  const layout = [
+    '###########',
+    '#oP.......#',
+    '#         #',
+    '#    G    #',
+    '#         #',
+    '###########',
+  ];
+  let state = createGame(layout);
+  state = tickGame(state, DIRECTIONS.LEFT, () => 0);
+  assert.equal(state.powerTicksRemaining, 30);
+
+  // Hand-craft the post-eat state: ghost just got eaten and is sitting on
+  // its spawn with eaten=true, mode='scatter' (this is exactly what the
+  // collision branch produces).
+  const ghostSpawn = state.ghosts[0].spawn;
+  state = {
+    ...state,
+    ghosts: [{
+      ...state.ghosts[0],
+      x: ghostSpawn.x,
+      y: ghostSpawn.y,
+      dir: DIRECTIONS.NONE,
+      mode: 'scatter',
+      eaten: true,
+      forceReverse: false,
+    }],
+    pacman: { ...state.pacman, x: 1, y: 1 },
+    powerTicksRemaining: 25,
+  };
+
+  // Walk the power window forward; the ghost must be frightened (or still
+  // eaten) on every tick until powerTicksRemaining hits 0, then must NOT
+  // be frightened any more.
+  for (let i = 0; i < 30; i++) {
+    state = tickGame(state, DIRECTIONS.NONE, () => 0);
+    const g = state.ghosts[0];
+    if (state.powerTicksRemaining > 0) {
+      assert.ok(
+        g.mode === 'frightened' || g.eaten,
+        `tick ${state.tick}: power=${state.powerTicksRemaining} but mode=${g.mode} eaten=${g.eaten}`,
+      );
+    } else {
+      assert.notEqual(g.mode, 'frightened', 'frightened should clear on the same tick as power');
+    }
+  }
+  assert.equal(state.powerTicksRemaining, 0);
 });

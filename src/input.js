@@ -60,6 +60,10 @@ export function createInput(target) {
     consumeRestart() {
       const value = restartFlag;
       restartFlag = false;
+      // Restart should also clear pause - otherwise the freshly-restarted
+      // game opens behind the PAUSADO overlay and ignores ticks until the
+      // user notices and presses P again.
+      if (value) paused = false;
       return value;
     },
     resetDirection() {

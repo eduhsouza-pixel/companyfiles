@@ -80,7 +80,6 @@ export function resetPositions(state) {
     y: g.spawn.y,
     dir: DIRECTIONS.NONE,
     mode: 'scatter',
-    frightenedTicks: 0,
     eaten: false,
     forceReverse: false,
   }));
@@ -126,25 +125,25 @@ export function tickGame(state, desiredDir, rng = Math.random) {
     atePower = true;
   }
 
+  // Decrement the power timer up-front on non-eat ticks so that the value
+  // used to drive ghost mode for this tick is the same value the renderer
+  // sees at end-of-tick. powerTicksRemaining is the single source of truth
+  // for whether ghosts are frightened.
+  if (!atePower && powerTicksRemaining > 0) {
+    powerTicksRemaining = Math.max(0, powerTicksRemaining - 1);
+  }
+
   const ghostsBeforeMove = atePower
-    ? state.ghosts.map((g) => (
-      g.eaten
-        ? g
-        : {
-          ...g,
-          mode: 'frightened',
-          frightenedTicks: POWER_TICKS,
-          forceReverse: true,
-        }
-    ))
+    ? state.ghosts.map((g) => (g.eaten ? g : { ...g, forceReverse: true }))
     : state.ghosts;
 
   const ghostPres = ghostsBeforeMove.map((g) => ({ x: g.x, y: g.y }));
   const ghosts = ghostsBeforeMove.map((g) => {
-    if (g.eaten) {
-      return { ...g, eaten: false };
-    }
-    const moded = updateGhostMode(g, state.tick);
+    // Clear the one-tick eaten flag at the start of the move so the ghost
+    // rejoins normal play this tick. If the power window is still open it
+    // becomes frightened again; otherwise it scatters/chases as usual.
+    const cleared = g.eaten ? { ...g, eaten: false } : g;
+    const moded = updateGhostMode(cleared, state.tick, powerTicksRemaining);
     const dir = chooseGhostDirection(grid, moded, pacman, moded.mode, rng);
     return stepEntity(grid, moded, dir);
   });
@@ -162,7 +161,6 @@ export function tickGame(state, desiredDir, rng = Math.random) {
           y: g.spawn.y,
           dir: DIRECTIONS.NONE,
           mode: 'scatter',
-          frightenedTicks: 0,
           eaten: true,
           forceReverse: false,
         };
@@ -187,10 +185,6 @@ export function tickGame(state, desiredDir, rng = Math.random) {
       status,
       tick: state.tick + 1,
     };
-  }
-
-  if (!atePower && powerTicksRemaining > 0) {
-    powerTicksRemaining = Math.max(0, powerTicksRemaining - 1);
   }
 
   if (pelletsRemaining === 0) {

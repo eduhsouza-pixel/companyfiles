@@ -41,7 +41,6 @@ export function createGhost({ x, y, name, color, scatterTarget }) {
     color,
     scatterTarget,
     mode: 'scatter',
-    frightenedTicks: 0,
     eaten: false,
     forceReverse: false,
   };

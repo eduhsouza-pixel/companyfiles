@@ -64,13 +64,9 @@ const SCATTER_TICKS = 7;
 const CHASE_TICKS = 20;
 const CYCLE = SCATTER_TICKS + CHASE_TICKS;
 
-export function updateGhostMode(ghost, globalModeTick) {
-  if (ghost.frightenedTicks > 0) {
-    return {
-      ...ghost,
-      mode: 'frightened',
-      frightenedTicks: ghost.frightenedTicks - 1,
-    };
+export function updateGhostMode(ghost, globalModeTick, powerTicksRemaining = 0) {
+  if (powerTicksRemaining > 0 && !ghost.eaten) {
+    return { ...ghost, mode: 'frightened' };
   }
   const phase = ((globalModeTick % CYCLE) + CYCLE) % CYCLE;
   const mode = phase < SCATTER_TICKS ? 'scatter' : 'chase';
